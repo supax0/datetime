@@ -1,0 +1,14 @@
+[package]
+name = "datetime"
+version = "0.1.2"
+description = "Calendar dates, time zones and duration text"
+license = "MIT"
+repository = "https://github.com/supax0/datetime"
+
+[package.names]
+ar = "تاريخ_ووقت"
+
+[dependencies]
+
+[lib]
+path = "src/datetime.sn"

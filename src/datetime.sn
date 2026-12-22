@@ -1,0 +1,7 @@
+// The root file of the datetime package: the Arabic spellings of its modules.
+
+module calendar { ar: تقويم };
+module date { ar: تاريخ };
+module duration_text { ar: نص_المدة };
+module failure { ar: فشل };
+module timezone { ar: منطقة_زمنية };
