@@ -1,0 +1,112 @@
+// Time zones. The files are of tz database 2026e, and rule_only.tzif holds no
+// transitions, only a rule; the expected offsets are those of the zoneinfo
+// module of CPython 3.13 for the same files.
+import std.debug.assert;
+import std.debug.location;
+import std.env.environment;
+from std.fs.path import join;
+import std.process.panic;
+import std.text.from_bytes;
+import datetime.timezone;
+
+def fixtures(): string {
+    let base: mutable string = ".";
+    match get_environment_variable(&"SUPAX_MANIFEST_DIR") with | result.ok(option.some(folder)) -> { base := folder; } | _ -> { };
+    return join(&base, &"tests/fixtures");
+}
+
+def zone_of(name: string): timezone {
+    match load_timezone(&fixtures(), &name) with
+    | result.ok(zone) -> { return zone; }
+    | result.err(_) -> { panic("a valid zone was refused"); };
+}
+
+@@track_caller
+def at_time(zone: &timezone, seconds: int, offset: int, summer: bool, short: string, _place: source_location): unit {
+    match timezone_type_at(zone, seconds) with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> {
+        assert(found.إزاحة_يوتي_سي == offset);
+        assert(found.توقيت_صيفي == summer);
+        assert(found.الاختصار == short);
+    };
+}
+
+@@test
+def new_york_before_between_and_after_its_transitions(): unit {
+    let zone: timezone = zone_of("new_york.tzif");
+    assert(zone.الاسم == "new_york.tzif");
+    at_time(&zone, -2717650801, -17762, false, "LMT");
+    at_time(&zone, -2717650800, -18000, false, "EST");
+    at_time(&zone, 0, -18000, false, "EST");
+    at_time(&zone, 1710053999, -18000, false, "EST");
+    at_time(&zone, 1710054000, -14400, true, "EDT");
+    at_time(&zone, 1730613599, -14400, true, "EDT");
+    at_time(&zone, 1730613600, -18000, false, "EST");
+    at_time(&zone, 2130019200, -14400, true, "EDT");
+    at_time(&zone, 2840140800, -18000, false, "EST");
+    at_time(&zone, 2846473199, -18000, false, "EST");
+    at_time(&zone, 2846473200, -14400, true, "EDT");
+    at_time(&zone, 2855865600, -14400, true, "EDT");
+    at_time(&zone, 2867032799, -14400, true, "EDT");
+    at_time(&zone, 2867032800, -18000, false, "EST");
+}
+
+@@test
+def riyadh_has_one_transition(): unit {
+    let zone: timezone = zone_of("riyadh.tzif");
+    at_time(&zone, -946771200, 11212, false, "LMT");
+    at_time(&zone, 0, 10800, false, "+03");
+    at_time(&zone, 1719792000, 10800, false, "+03");
+    at_time(&zone, 4118083200, 10800, false, "+03");
+}
+
+@@test
+def lord_howe_moves_by_half_an_hour_in_the_south(): unit {
+    let zone: timezone = zone_of("lord_howe.tzif");
+    at_time(&zone, 315532800, 36000, false, "AEST");
+    at_time(&zone, 502243200, 39600, true, "+11");
+    at_time(&zone, 1712415599, 39600, true, "+11");
+    at_time(&zone, 1712415600, 37800, false, "+1030");
+    at_time(&zone, 1728142199, 37800, false, "+1030");
+    at_time(&zone, 1728142200, 39600, true, "+11");
+    at_time(&zone, 3786912000, 39600, true, "+11");
+    at_time(&zone, 3802550400, 37800, false, "+1030");
+}
+
+@@test
+def a_zone_without_transitions_follows_its_rule(): unit {
+    // RFC 9636 section 3.2: without transitions the footer rules all times.
+    let zone: timezone = zone_of("rule_only.tzif");
+    at_time(&zone, 1705276800, -18000, false, "EST");
+    at_time(&zone, 1721001600, -14400, true, "EDT");
+}
+
+@@track_caller
+def refused(bytes: &vector u8, _place: source_location): unit {
+    match parse_tzif(&"zone", bytes) with
+    | result.err(timezone_error.بيانات_منطقة_زمنية_غير_صالحة) -> { }
+    | result.err(timezone_error.إصدار_صيغة_المنطقة_غير_مدعوم) -> { }
+    | _ -> { assert(false); };
+}
+
+@@test
+def damaged_files_are_refused(): unit {
+    let empty: vector u8 = [];
+    refused(&empty);
+    refused(&bytes_from_text("TZif"));
+    refused(&bytes_from_text("not a zone file, but text that is longer than the header of one"));
+    // The header of version 2 and nothing after it.
+    let header: mutable vector u8 = bytes_from_text("TZif2");
+    for _ in 0..39 { append(header, 0); };
+    refused(&header);
+}
+
+@@test
+def names_that_leave_the_database_are_refused(): unit {
+    let names: vector string = ["", "/etc/localtime", "../secret", "a/../b", "a//b", ".", "a/."];
+    for name in &names {
+        match load_timezone(&fixtures(), name) with | result.err(timezone_error.منطقة_غير_صالحة) -> { } | _ -> { assert(false); };
+    };
+    match load_timezone(&fixtures(), &"nowhere.tzif") with | result.err(timezone_error.ملف(error)) -> { assert(error < 0); } | _ -> { assert(false); };
+}

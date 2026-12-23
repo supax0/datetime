@@ -1,0 +1,66 @@
+// Durations as text in both directions, and a parse error converted to an
+// Error.
+import std.debug.assert;
+import std.text.compare;
+import std.time.duration;
+import datetime.duration_text;
+import std.error.failure;
+import datetime.failure;
+
+def format_is(nanoseconds: int, expected: string): bool {
+    let value: duration = duration_from_nanoseconds(nanoseconds);
+    let text: string = format_duration(&value);
+    return texts_equal(&text, &expected);
+}
+
+def parse_is(text: string, nanoseconds: int): bool {
+    match parse_duration(&text) with
+    | result.err(_) -> { return false; }
+    | result.ok(value) -> { return duration_nanoseconds(&value) == nanoseconds; };
+}
+
+@@test
+def durations_format(): unit {
+    assert(format_is(0, "0s"));
+    assert(format_is(1, "1ns"));
+    assert(format_is(1500, "1.5µs"));
+    assert(format_is(2500000, "2.5ms"));
+    assert(format_is(1000000000, "1s"));
+    assert(format_is(-2000000000, "-2s"));
+    assert(format_is(3723500000000, "1h2m3.5s"));
+    assert(format_is(60000000000, "1m0s"));
+    assert(format_is(-9223372036854775807 - 1, "-2562047h47m16.854775808s"));
+}
+
+@@test
+def durations_parse(): unit {
+    assert(parse_is("1h2m3.5s", 3723500000000));
+    assert(parse_is("-1.5h", -5400000000000));
+    assert(parse_is("300ms", 300000000));
+    assert(parse_is("1.5µs", 1500));
+    assert(parse_is("2us", 2000));
+    assert(parse_is("0", 0));
+    assert(parse_is("+.5s", 500000000));
+    assert(parse_is("1.000000001s", 1000000001));
+}
+
+@@test
+def malformed_durations_are_rejected(): unit {
+    let bad: string = "1d";
+    match parse_duration(&bad) with
+    | result.err(failure) -> {
+        let converted: Error = error_from_duration_error(&failure);
+        let domain: string = "datetime";
+        let kind: string = "وحدة_مجهولة";
+        assert(error_is(&converted, &domain, &kind));
+    }
+    | result.ok(_) -> { assert(false); };
+    let huge: string = "3000000h";
+    match parse_duration(&huge) with
+    | result.err(duration_error.overflow) -> { }
+    | _ -> { assert(false); };
+    let malformed: string = "1.s.";
+    match parse_duration(&malformed) with
+    | result.err(_) -> { }
+    | result.ok(_) -> { assert(false); };
+}

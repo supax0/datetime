@@ -3,7 +3,6 @@ import std.io.println;
 import std.text.number;
 import datetime.calendar;
 
-
 def main(): int {
     println(uint_to_text(days_in_month(2030, 2)));
     if (is_leap_year(2030)) { println("leap"); };

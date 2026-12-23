@@ -1,0 +1,235 @@
+// The calendar. The expected days, week days and seconds are those of the
+// datetime module of CPython 3.13.
+import std.debug.assert;
+import std.debug.location;
+import std.process.panic;
+import std.text.from_bytes;
+import datetime.calendar;
+import datetime.date;
+
+def has_number(found: option int, expected: int): bool {
+    match found with | option.some(value) -> { return value == expected; } | option.none -> { return false; };
+}
+
+def has_count(found: option uint, expected: uint): bool {
+    match found with | option.some(value) -> { return value == expected; } | option.none -> { return false; };
+}
+
+def has_text(found: option string, expected: string): bool {
+    match found with | option.some(value) -> { return value == expected; } | option.none -> { return false; };
+}
+
+def no_number(found: option int): bool {
+    match found with | option.some(_) -> { return false; } | option.none -> { return true; };
+}
+
+def no_count(found: option uint): bool {
+    match found with | option.some(_) -> { return false; } | option.none -> { return true; };
+}
+
+def date(year: int, month: uint, day: uint): calendar_date {
+    match new_calendar_date(year, month, day) with
+    | option.some(made) -> { return made; }
+    | option.none -> { panic("a valid date was refused"); };
+}
+
+@@test
+def leap_years_and_months(): unit {
+    assert(is_leap_year(2000) && is_leap_year(2024) && is_leap_year(0));
+    assert(!is_leap_year(1900) && !is_leap_year(2023) && !is_leap_year(2100));
+    let sizes: vector uint = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    for m in 0..12 { assert(days_in_month(2023, (m + 1) as uint) == sizes[m as uint]); };
+    assert(days_in_month(2024, 2) == 29 && days_in_month(1900, 2) == 28);
+    assert(days_in_month(2024, 0) == 0 && days_in_month(2024, 13) == 0);
+}
+
+@@track_caller
+def day(year: int, month: uint, number: uint, unix: int, ordinal: uint, week_day: weekday, _place: source_location): unit {
+    let made: calendar_date = date(year, month, number);
+    assert(has_number(unix_days_from_date(&made), unix));
+    assert(has_count(day_of_year(&made), ordinal));
+    match weekday_for_date(&made) with | option.some(found) -> { assert(weekday_number(found) == weekday_number(week_day)); } | option.none -> { assert(false); };
+    match date_from_unix_days(unix) with
+    | option.none -> { assert(false); }
+    | option.some(back) -> { assert(back.السنة == year && back.الشهر == month && back.اليوم == number); };
+}
+
+def weekday_number(week_day: weekday): int {
+    match week_day with
+    | weekday.sunday -> { return 0; }
+    | weekday.monday -> { return 1; }
+    | weekday.tuesday -> { return 2; }
+    | weekday.wednesday -> { return 3; }
+    | weekday.thursday -> { return 4; }
+    | weekday.friday -> { return 5; }
+    | weekday.saturday -> { return 6; };
+}
+
+@@test
+def days_since_1970(): unit {
+    day(1970, 1, 1, 0, 1, weekday.thursday());
+    day(1969, 12, 31, -1, 365, weekday.wednesday());
+    day(2000, 2, 29, 11016, 60, weekday.tuesday());
+    day(2024, 12, 31, 20088, 366, weekday.tuesday());
+    day(1900, 3, 1, -25508, 60, weekday.thursday());
+    day(1, 1, 1, -719162, 1, weekday.monday());
+    day(9999, 12, 31, 2932896, 365, weekday.friday());
+}
+
+@@test
+def every_day_of_four_centuries_returns(): unit {
+    // 400 years are 146097 days, a whole number of weeks.
+    let position: mutable int = 0;
+    let year: mutable int = 1800;
+    while (year < 2200) {
+        for m in 1..13 {
+            for d in 1..((days_in_month(year, m as uint) as int) + 1) {
+                assert(has_number(unix_days_from_date(&date(year, m as uint, d as uint)), position - 62091));
+                position := position + 1;
+            };
+        };
+        year := year + 1;
+    }
+    assert(position == 146097);
+}
+
+@@test
+def dates_that_do_not_exist(): unit {
+    let bad: vector vector int = [[2023, 2, 29], [2024, 4, 31], [2024, 0, 1], [2024, 13, 1], [2024, 1, 0], [2024, 1, 32], [-1, 1, 1], [10000, 1, 1]];
+    for b in &bad { match new_calendar_date((*b)[0], (*b)[1] as uint, (*b)[2] as uint) with | option.some(_) -> { assert(false); } | option.none -> { }; };
+    let unmade: calendar_date = { السنة: 2023, الشهر: 2, اليوم: 30 };
+    assert(!calendar_date_is_valid(&unmade));
+    assert(no_number(unix_days_from_date(&unmade)));
+    assert(no_count(day_of_year(&unmade)));
+    // The days outside 0000 to 9999, up to the ends of the integer type.
+    let days: vector int = [2932897, 9223372036854775807, -719529, -9223372036854775807];
+    for d in &days { match date_from_unix_days(*d) with | option.some(_) -> { assert(false); } | option.none -> { }; };
+}
+
+@@track_caller
+def seconds(text: string, expected: int, _place: source_location): unit {
+    match parse_rfc3339(&text) with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> { assert(has_number(unix_seconds_from_date_time(&found), expected)); };
+}
+
+@@test
+def the_examples_of_rfc_3339(): unit {
+    // Section 5.8.
+    seconds("1985-04-12T23:20:50.52Z", 482196050);
+    seconds("1996-12-19T16:39:57-08:00", 851042397);
+    seconds("1937-01-01T12:00:27.87+00:20", -1041337173);
+    // The two leap seconds have no time of their own in Unix time.
+    let leaps: vector string = ["1990-12-31T23:59:60Z", "1990-12-31T15:59:60-08:00"];
+    for text in &leaps {
+        match parse_rfc3339(text) with
+        | result.err(_) -> { assert(false); }
+        | result.ok(found) -> { assert(found.الثانية == 60 && no_number(unix_seconds_from_date_time(&found))); };
+    };
+    match parse_rfc3339(&"1985-04-12t23:20:50.52z") with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> { assert(found.النانوثانية == 520000000); assert(has_text(format_rfc3339(&found), "1985-04-12T23:20:50.52Z")); };
+    // "-00:00" is a time whose offset is not known (section 4.3).
+    match parse_rfc3339(&"1985-04-12T23:20:50-00:00") with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> {
+        assert(!found.الإزاحة_معلومة && no_number(unix_seconds_from_date_time(&found)));
+        assert(has_text(format_rfc3339(&found), "1985-04-12T23:20:50-00:00"));
+    };
+}
+
+@@track_caller
+def refused(text: string, reason: string, _place: source_location): unit {
+    match parse_rfc3339(&text) with
+    | result.ok(_) -> { assert(false); }
+    | result.err(date_error.invalid_format) -> { assert(reason == "format"); }
+    | result.err(date_error.invalid_date) -> { assert(reason == "date"); }
+    | result.err(date_error.invalid_time) -> { assert(reason == "time"); }
+    | result.err(date_error.invalid_offset) -> { assert(reason == "offset"); };
+}
+
+@@test
+def texts_that_are_not_rfc_3339(): unit {
+    let bad: vector string = [
+        "", "1985-04-12", "1985-04-12T23:20:50", "1985-04-12T23:20Z", "1985-04-12 23:20:50Z", "1985-4-12T23:20:50Z00",
+        "1985-04-12T23:20:50.Z", "1985-04-12T23:20:50+0100", "1985-04-12T23:20:50+01:0", "1985-04-12T23:20:50Zz", "1985-04-12T23:20:50,5Z", "+985-04-12T23:20:50Z"
+    ];
+    for text in &bad { refused(copy_text(text), "format"); };
+    refused("1985-02-30T00:00:00Z", "date");
+    refused("1985-13-01T00:00:00Z", "date");
+    refused("1985-04-12T24:00:00Z", "time");
+    refused("1985-04-12T23:60:00Z", "time");
+    refused("1985-04-12T23:20:61Z", "time");
+    refused("1985-04-12T23:20:50+24:00", "offset");
+    refused("1985-04-12T23:20:50+01:60", "offset");
+}
+
+@@test
+def dates_of_http(): unit {
+    // The example of RFC 9110 section 5.6.7.
+    match parse_imf_fixdate(&"Sun, 06 Nov 1994 08:49:37 GMT") with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> {
+        assert(has_number(unix_seconds_from_date_time(&found), 784111777));
+        assert(has_text(format_http_date(&found), "Sun, 06 Nov 1994 08:49:37 GMT"));
+    };
+    // A wrong day of the week, the two obsolete forms, a wrong zone, a small letter.
+    let bad: vector string = ["Mon, 06 Nov 1994 08:49:37 GMT", "Sunday, 06-Nov-94 08:49:37 GMT", "Sun Nov  6 08:49:37 1994", "Sun, 06 Nov 1994 08:49:37 UTC", "sun, 06 Nov 1994 08:49:37 GMT", "Sun, 31 Feb 1994 08:49:37 GMT", ""];
+    for text in &bad { match parse_imf_fixdate(text) with | result.ok(_) -> { assert(false); } | result.err(_) -> { }; };
+    // Another offset is written as the same moment in GMT.
+    match parse_rfc3339(&"1994-11-06T11:49:37+03:00") with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> { assert(has_text(format_http_date(&found), "Sun, 06 Nov 1994 08:49:37 GMT")); };
+}
+
+@@track_caller
+def moment(unix: int, minutes: int, text: string, _place: source_location): unit {
+    match date_time_from_unix_seconds(unix, minutes) with
+    | option.none -> { assert(false); }
+    | option.some(found) -> {
+        assert(date_time_is_valid(&found));
+        assert(has_text(format_rfc3339(&found), text));
+        assert(has_number(unix_seconds_from_date_time(&found), unix));
+    };
+}
+
+@@test
+def moments_from_unix_time(): unit {
+    moment(0, 0, "1970-01-01T00:00:00Z");
+    moment(-1, 0, "1969-12-31T23:59:59Z");
+    moment(784111777, 180, "1994-11-06T11:49:37+03:00");
+    moment(951782400, -30, "2000-02-28T23:30:00-00:30");
+    moment(253402300799, 0, "9999-12-31T23:59:59Z");
+    let outside: vector int = [253402300800, 9223372036854775807, -9223372036854775807, -62167219201];
+    for unix in &outside {
+        match date_time_from_unix_seconds(*unix, 0) with | option.some(_) -> { assert(false); } | option.none -> { };
+        match date_time_from_unix_seconds(*unix, 1439) with | option.some(_) -> { assert(*unix == -62167219201); } | option.none -> { };
+        match date_time_from_unix_seconds(*unix, -1439) with | option.some(_) -> { assert(*unix == 253402300800); } | option.none -> { };
+    };
+    match date_time_from_unix_seconds(0, 1440) with | option.some(_) -> { assert(false); } | option.none -> { };
+}
+
+@@test
+def times_made_from_parts(): unit {
+    match new_date_time(2024, 2, 29, 23, 59, 60, 999999999, -720) with
+    | option.none -> { assert(false); }
+    | option.some(made) -> { assert(has_text(format_rfc3339(&made), "2024-02-29T23:59:60.999999999-12:00")); };
+    match new_date_time_unknown_offset(2024, 2, 29, 0, 0, 0, 1000) with
+    | option.none -> { assert(false); }
+    | option.some(made) -> { assert(has_text(format_rfc3339(&made), "2024-02-29T00:00:00.000001-00:00")); };
+    match new_date_time(2023, 2, 29, 0, 0, 0, 0, 0) with | option.some(_) -> { assert(false); } | option.none -> { };
+    match new_date_time(2023, 2, 28, 24, 0, 0, 0, 0) with | option.some(_) -> { assert(false); } | option.none -> { };
+    match new_date_time(2023, 2, 28, 0, 0, 0, 1000000000, 0) with | option.some(_) -> { assert(false); } | option.none -> { };
+    match new_date_time(2023, 2, 28, 0, 0, 0, 0, 1440) with | option.some(_) -> { assert(false); } | option.none -> { };
+}
+
+@@test
+def plain_dates(): unit {
+    match parse_iso_date(&"2000-02-29") with
+    | result.err(_) -> { assert(false); }
+    | result.ok(found) -> { assert(has_text(format_iso_date(&found), "2000-02-29")); };
+    match parse_iso_date(&"0007-01-02") with | result.err(_) -> { assert(false); } | result.ok(found) -> { assert(found.السنة == 7 && has_text(format_iso_date(&found), "0007-01-02")); };
+    let bad: vector string = ["", "2000-2-29", "2000/02/29", "20000229", "2000-02-2x", "2000-02-291"];
+    for text in &bad { match parse_iso_date(text) with | result.err(date_error.invalid_format) -> { } | _ -> { assert(false); }; };
+    match parse_iso_date(&"1900-02-29") with | result.err(date_error.invalid_date) -> { } | _ -> { assert(false); };
+}
