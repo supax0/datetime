@@ -1,6 +1,6 @@
 // Days in a month from the calendar module: February 2028, a leap year, has 29 days.
-import std.io.println;
-import std.text.number;
+import std.io.stdio.println;
+import std.string.number;
 import datetime.calendar;
 
 def main(): int {

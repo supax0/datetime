@@ -1,8 +1,8 @@
 // Durations as text in both directions, and a parse error converted to an
 // Error.
-import std.debug.assert;
-import std.text.compare;
-import std.time.duration;
+import std.panicking;
+import std.str.traits;
+import std.time;
 import datetime.duration_text;
 import std.error.failure;
 import datetime.failure;

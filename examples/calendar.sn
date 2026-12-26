@@ -1,6 +1,6 @@
 // Calendar arithmetic: leap years, month lengths and day counts.
-import std.io.println;
-import std.text.number;
+import std.io.stdio.println;
+import std.string.number;
 import datetime.calendar;
 
 def main(): int {

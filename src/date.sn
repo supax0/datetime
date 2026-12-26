@@ -1,6 +1,6 @@
 استورد المكتبة.نصوص.باني;
 استورد تاريخ_ووقت.تقويم;
-استورد المكتبة.حروف.أسكي;
+استورد المكتبة.أعداد.أسكي;
 
 // Date-times: the value, its checks, the parsers of ISO 8601, RFC 3339 and
 // IMF-fixdate, Unix seconds, and the formatters.
